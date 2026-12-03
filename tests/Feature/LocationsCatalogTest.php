@@ -7,6 +7,7 @@ use App\Models\LocationsPage;
 use App\Models\RepresentedCountry;
 use App\Models\User;
 use Database\Seeders\LocationsCatalogSeeder;
+use Database\Seeders\UsSalonCoordinatesSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Cache;
@@ -71,6 +72,49 @@ class LocationsCatalogTest extends TestCase
         $this->getJson('/api/v1/pages/locations')
             ->assertOk()
             ->assertJsonPath('us.hero.title', "Find a Forlle'd clinic near you");
+    }
+
+    public function test_salon_coordinates_import_updates_existing_rows_and_api_without_changing_other_fields(): void
+    {
+        $this->seed(LocationsCatalogSeeder::class);
+
+        $salon = Location::where('company', 'RESCUE SPA NYC')->firstOrFail();
+        $salon->update(['company' => 'Edited Rescue Spa', 'website' => 'https://edited.example']);
+
+        $this->seed(UsSalonCoordinatesSeeder::class);
+
+        $this->assertSame(54, Location::whereNotNull('latitude')->whereNotNull('longitude')->count());
+        $this->assertSame('40.7383571', $salon->fresh()->latitude);
+        $this->assertSame('-73.9891193', $salon->fresh()->longitude);
+        $this->assertSame('Edited Rescue Spa', $salon->fresh()->company);
+        $this->assertSame('https://edited.example', $salon->fresh()->website);
+
+        $this->getJson('/api/v1/locations?search=Edited%20Rescue%20Spa')
+            ->assertOk()
+            ->assertJsonPath('data.0.latitude', 40.7383571)
+            ->assertJsonPath('data.0.longitude', -73.9891193);
+
+        $updatedAt = $salon->fresh()->updated_at;
+        $this->seed(UsSalonCoordinatesSeeder::class);
+
+        $this->assertSame(54, Location::count());
+        $this->assertTrue($updatedAt->equalTo($salon->fresh()->updated_at));
+    }
+
+    public function test_salon_coordinates_import_rejects_missing_rows_before_any_update(): void
+    {
+        $this->seed(LocationsCatalogSeeder::class);
+        $missingSalon = Location::where('company', 'RESCUE SPA NYC')->firstOrFail();
+        $missingSalon->delete();
+
+        try {
+            $this->seed(UsSalonCoordinatesSeeder::class);
+            $this->fail('Expected the coordinate import to reject the missing salon.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Missing salon', $exception->getMessage());
+        }
+
+        $this->assertSame(0, Location::whereNotNull('latitude')->count());
     }
 
     public function test_region_endpoint_uses_visitor_ip_and_reports_uncertainty(): void

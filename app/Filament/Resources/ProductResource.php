@@ -310,11 +310,17 @@ class ProductResource extends Resource
                                                 Select::make('related_product_id')
                                                     ->label('Recommended product')
                                                     ->relationship(name: 'relatedProduct', titleAttribute: 'name')
+                                                    ->allowHtml()
+                                                    ->getOptionLabelFromRecordUsing(fn (Product $record): string => sprintf(
+                                                        '%s - <small style="color: #9ca3af; font-size: 0.8em;">%s</small>',
+                                                        e($record->name),
+                                                        e(ProductType::resolve($record->type)->label()),
+                                                    ))
                                                     ->searchable()
                                                     ->preload()
                                                     ->required()
                                                     ->disableOptionsWhenSelectedInSiblingRepeaterItems()
-                                                    ->helperText('Choose another product to show in the recommendations block.'),
+                                                    ->helperText('Choose a product from the same section. Recommendations from the other section are not shown on the product page.'),
                                             ])
                                             ->defaultItems(0)
                                             ->addActionLabel('Add recommended product')
